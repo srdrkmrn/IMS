@@ -1,0 +1,301 @@
+<title>IT Desk</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f5f5f3;--card:#fff;--fg:#111;--mut:#6b6b6b;--line:#e2e2de;--acc:#111;--on:#fff}
+.dark{color-scheme:dark;--bg:#0c0c0c;--card:#171717;--fg:#f2f2f0;--mut:#999;--line:#2c2c2c;--acc:#f2f2f0;--on:#111}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 24px;display:flex;gap:20px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:2}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+main{max-width:1300px;margin:auto;padding:20px}h2{font-weight:300;letter-spacing:.18em;text-transform:uppercase;font-size:18px}
+button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:8px 10px}
+button{cursor:pointer}button.on,.pri{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;overflow:auto;margin-bottom:12px}
+.num{font-size:34px;font-weight:300;cursor:pointer}small{color:var(--mut)}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{cursor:pointer;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.tag{border:1px solid var(--line);border-radius:20px;padding:1px 9px;white-space:nowrap}.late{color:#c62828;border-color:#c62828}
+.bar{height:6px;background:var(--acc);border-radius:3px}label{display:grid;gap:4px;color:var(--mut)}.wide{grid-column:1/-1}
+dialog{width:min(760px,95vw);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#0008}
+@media print{header,.row,dialog{display:none!important}body{background:#fff}}
+</style>
+<header><b>IT DESK</b><nav id="nav"></nav></header>
+<main id="main">Loading…</main>
+<dialog id="dlg"></dialog>
+<script>
+const FIX={type:['Request','Internal task'],repeat:['No','Monthly','Quarterly','Yearly']};
+const DEF={acat:["Computers", "Displays", "Network", "Accessories", "Other"],asub:["Laptop", "CPU", "Display / LCD", "Printer", "Router", "Switch", "Other"],asite:["Head Office", "Branch Office", "Remote"],acity:["City 1", "City 2"],waiting:['Finance','HR','Management','Admin','Vendor / ISP','Requester','Other department'],company:['Company A','Company B'],dept:['Management','Sales','Marketing','Finance','HR','Operations','IT','Other'],cat:['Email & Accounts','Domain & DNS','Files & Data','Hardware','Software','Network','Purchase','CCTV & Access','Printer','Bills & Payments','Other'],assignee:['IT Admin'],source:['WhatsApp','Phone','Email','Walk-in','Other']};
+const PRI=['Low','Medium','High','Urgent'],ST=['Open','In Progress','Waiting','Closed','Cancelled'];
+const F=[['type','Ticket type'],['by','Requested by'],['company','Company'],['dept','Department'],['source','Received via'],['cat','Category'],['pri','Priority'],['status','Status'],['assignee','Assigned to'],['appr','Approved by'],['due','Due date','date'],['repeat','Repeats'],['waiting','Waiting on'],['asset','Device / asset'],['cost','Cost (PKR)','number'],['req','Request','area'],['pur','Purpose','area'],['note','Comments','area'],['resolution','Resolution','area']];
+const LBL={...Object.fromEntries(F),acat:'Asset category',asub:'Asset sub-category',asite:'Site / office',acity:'City'},$=s=>document.querySelector(s),e=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let db,dl,T=[],S={},view='Dashboard',flt={},sort=['id',-1];
+const list=k=>k=='pri'?(S.pri||PRI):k=='status'?ST:FIX[k]||(S[k]||DEF[k]);
+const today=()=>new Date().toLocaleDateString('en-CA');
+const when=v=>!v?'':new Date(v.length==10?v+'T00:00':v).toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',...(v.length>10&&{hour:'2-digit',minute:'2-digit'})});
+const done=t=>t.status=='Closed'||t.status=='Cancelled',late=t=>!done(t)&&t.due&&t.due<today(),live=()=>T.filter(t=>!t.deleted&&(!co||t.company==co));
+const day=t=>t.created.length==10?t.created:new Date(t.created).toLocaleDateString('en-CA');
+const opts=(a,v,blank)=>(blank!=null?`<option value="">${blank}</option>`:'')+[...new Set([...a,...(v?[v]:[])])].map(x=>`<option value="${e(x)}" ${x==v?'selected':''}>${e(Lb(x))}</option>`).join('');
+function filtered(){const q=(flt.q||'').toLowerCase();return live().filter(t=>(!flt.ids||flt.ids.includes(t.id))&&['status','pri','cat','company','dept','assignee','by','source','type','waiting'].every(k=>!flt[k]||(k=='type'?t.type||'Request':t[k])==flt[k])&&(!flt.blank||!t[flt.blank])&&(!flt.late||late(t))&&(!flt.active||!done(t))&&(!flt.from||day(t)>=flt.from)&&(!flt.to||day(t)<=flt.to)&&(t.id+JSON.stringify(t)).toLowerCase().includes(q))
+.sort((a,b)=>String(a[sort[0]]||'').localeCompare(String(b[sort[0]]||''),undefined,{numeric:true})*sort[1])}
+const table=R=>{const c=[['id','Ticket'],['created','Created'],['by','Requester'],['req','Request'],['cat','Category'],['pri','Priority'],['status','Status'],['due','Due'],['waiting','Waiting on']];
+return `<div class="card"><table><tr>${c.map(([k,n])=>`<th data-s="${k}">${n}</th>`).join('')}<th></th></tr>${R.map(t=>`<tr><td><b>${t.id}</b></td><td>${when(t.created)}</td><td>${e(t.by)}<br><small>${e(t.company)}</small><br><small>${e(t.dept)}</small></td><td>${e(t.req)}</td><td>${e(t.cat)}</td><td>${e(t.pri)}</td><td><span class="tag">${e(Lb(t.status))}</span></td><td class="${late(t)?'late':''}">${when(t.due)}</td><td>${e(t.status=='Waiting'?t.waiting:'')}</td><td><button data-open="${t.id}">Open</button></td></tr>`).join('')||'<tr><td colspan=10>No tickets.</td></tr>'}</table></div>`};
+const bars=(R,k,n)=>{const m={};R.forEach(t=>{const x=t[k]||'Not set';m[x]=(m[x]||0)+1});const max=Math.max(1,...Object.values(m));return `<div class="card"><b>By ${n}</b>${Object.entries(m).sort((a,b)=>b[1]-a[1]).map(([x,v])=>`<div data-bk="${k}" data-bv="${e(x)}" style="cursor:pointer;padding-top:10px" title="Show these tickets"><div style="margin-bottom:3px">${e(Lb(x))} <small>${v}</small></div><div class="bar" style="width:${v/max*100}%"></div></div>`).join('')}</div>`};
+const filters=()=>`<div class="row"><input data-f="q" placeholder="Search everything" value="${e(flt.q)}">${[['status','All statuses'],['pri','All priorities'],['cat','All categories'],['company','All companies'],['dept','All departments'],['assignee','All assignees'],['type','All types'],['waiting','Waiting on anyone']].map(([k,n])=>`<select data-f="${k}">${opts(list(k),flt[k],n)}</select>`).join('')}<label>From<input type="date" data-f="from" value="${flt.from||''}"></label><label>To<input type="date" data-f="to" value="${flt.to||''}"></label><button data-a="clear">Clear</button><button data-a="csv">Export Excel (CSV)</button><button data-a="print">Print / PDF</button></div>`;
+function render(){
+$('#nav').innerHTML=`<select data-co title="Company">${opts(list('company'),co,'All companies')}</select>`+['Dashboard','People','Inventory','Tickets',...(more?['Available','Reports','Settings','Recycle bin']:[])].map(v=>`<button data-v="${v}" class="${v==view?'on':''}">${{Dashboard:'Home',Inventory:'Assets'}[v]||v}</button>`).join('')+`<button data-more>${more?'Less':'More'}</button>`+'<button class="pri" data-a="new">+ New ticket</button><button data-a="task">+ Internal task</button><button data-a="theme">Light / Dark</button>';
+const L=live();let h=`<h2>${{Dashboard:'Home',Inventory:'Assets'}[view]||view}${co?' · '+e(co):''}</h2>`;if(view=='Dashboard')h+=fixbox();
+if(view=='Dashboard'){const c=[['Total',L.length,''],...['Open','In Progress','Waiting'].map(x=>[x,L.filter(t=>t.status==x).length,x]),['Overdue',L.filter(late).length,'late'],['Added today',L.filter(t=>day(t)==today()).length,'today'],['Closed',L.filter(t=>t.status=='Closed').length,'closed']];
+h+=`<div class="grid">${c.map(([n,v,k])=>`<div class="card" data-k="${k}"><small>${Lb(n)}</small><div class="num">${v}</div></div>`).join('')}</div><div class="grid">${bars(L,'status','status')}${bars(L,'cat','category')}${bars(L,'by','requester')}</div><div class="grid">${bars(L.filter(t=>t.status=='Waiting'),'waiting','who we are waiting on')}</div><b>Due dates: bills and pending work</b>${table(L.filter(t=>!done(t)&&t.due).sort((a,b)=>a.due.localeCompare(b.due)))}<b>Latest tickets</b>${table([...L].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,8))}`}
+if(view=='Tickets')h+=filters()+table(filtered());
+if(view=='Reports'){const R=filtered(),d=R.filter(t=>t.closed),avg=d.length?(d.reduce((s,t)=>s+(new Date(t.closed)-new Date(t.created)),0)/d.length/36e5).toFixed(1)+' hours':'no data yet';
+h+=filters()+`<div class="card">${R.length} tickets · Average time to close: ${avg} · Total cost: PKR ${R.reduce((s,t)=>s+(+t.cost||0),0).toLocaleString()}</div><div class="grid">${['cat','status','pri','by','company','dept','assignee','source'].map(k=>bars(R,k,LBL[k].toLowerCase())).join('')}</div>`}
+if(view=='Settings')h+=settings();
+if(view=='Recycle bin')h+=`<div class="card"><table>${T.filter(t=>t.deleted).map(t=>`<tr><td>${t.id}</td><td>${e(t.by)}</td><td>${e(t.req)}</td><td><button data-r="${t.id}">Restore</button></td></tr>`).join('')||'<tr><td>Empty.</td></tr>'}</table></div>`;
+if(['Inventory','Available','People'].includes(view))h+=inv();
+$('#main').innerHTML=h;skin()}
+function form(id,copy,pre){const t=T.find(x=>x.id==(id||copy))||{type:'Request',repeat:'No',status:'Open',pri:'Medium',company:list('company')[0],assignee:list('assignee')[0],...pre},v=copy?{...t,status:'Open',due:'',resolution:'',note:''}:t;
+$('#dlg').innerHTML=`<h2>${id||'New ticket'}</h2>${id?`<small>Created ${when(t.created)}${t.closed?' · Closed '+when(t.closed):''}</small>`:'<small>Date and time are added automatically. Don’t type passwords.</small>'}<form id="f" data-id="${id||''}" class="grid">${F.map(([k,n,y])=>`<label class="${y=='area'?'wide':''}">${n}${y=='area'?`<textarea name="${k}" ${k=='req'?'required':''}>${e(v[k])}</textarea>`:DEF[k]||FIX[k]||k=='pri'||k=='status'?`<select name="${k}">${opts(list(k),v[k],FIX[k]||k=='pri'||k=='status'?null:'—')}</select>`:`<input name="${k}" type="${y||'text'}" value="${e(v[k])}" ${k=='by'?'required list="ppl"':''}>`}</label>`).join('')}<datalist id="ppl">${[...new Set(T.map(x=>x.by))].map(x=>`<option value="${e(x)}">`).join('')}</datalist><div class="wide row"><button class="pri">Save</button><button type="button" data-a="close">Cancel</button>${id?`<button type="button" data-dup="${id}">Duplicate</button><button type="button" data-del="${id}">Delete</button>`:''}</div></form>${(t.history||[]).length&&id?`<b>History</b>${t.history.map(x=>`<div><small>${when(x.at)} — ${e(x.text)}</small></div>`).join('')}`:''}`;
+if(!$('#dlg').open)$('#dlg').showModal()}
+let J=null;const write=async(p,m,d)=>{try{const o=J&&[...T,...A,...P].find(x=>x.id==p);await db.doc('tickets/'+p)[m](d);if(J)J.push([p,o?Object.fromEntries(Object.keys(d).map(k=>[k,o[k]??(k=='history'?[]:k=='deleted'?false:'')])):{deleted:true}]);return true}catch(x){alert('Not saved. Check that the black window is still open.')}};
+document.addEventListener('submit',async ev=>{ev.preventDefault();const f=ev.target;if(f.id!='f')return;const d=Object.fromEntries(new FormData(f)),now=new Date().toISOString(),id=f.dataset.id,old=T.find(x=>x.id==id);
+const b=f.querySelector('.pri');b.disabled=true;d.closed=d.status=='Closed'?(old?.status=='Closed'?old.closed:now):'';
+let ok;if(old){const ch=F.filter(([k])=>k in d&&(d[k]||'')!=(old[k]||'')).map(([k,n])=>k=='status'?`Status: ${old.status} → ${d.status}`:n+' changed');d.history=[...(old.history||[]),...(ch.length?[{at:now,text:ch.join(', ')}]:[])];ok=await write(id,'update',d)}
+else{const n=Math.max(0,...T.map(t=>+t.id.slice(3)))+1;ok=await write('IT-'+String(n).padStart(4,'0'),'set',{...d,created:now,history:[{at:now,text:'Ticket created'}]})}
+if(ok&&d.status=='Closed'&&d.repeat&&d.repeat!='No'&&d.due&&!old?.spawned){const [y,m,dd]=d.due.split('-').map(Number),dom=old?.dueDay||dd,mm=m-1+{Monthly:1,Quarterly:3,Yearly:12}[d.repeat],
+next=new Date(y,mm,Math.min(dom,new Date(y,mm+1,0).getDate())).toLocaleDateString('en-CA'),num=Math.max(0,...T.map(t=>+t.id.slice(3)))+1,nid='IT-'+String(num).padStart(4,'0');
+if(await write(nid,'set',{...old,...d,spawned:false,status:'Open',closed:'',note:'',resolution:'',waiting:'',due:next,dueDay:dom,created:now,history:[{at:now,text:'Repeat of '+(id||'closed task')}]})){if(id)await write(id,'update',{spawned:true});alert(nid+' created, due '+when(next))}}
+if(ok){$('#dlg').close();render()}else b.disabled=false});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('button,th,[data-k],[data-bk]');if(!b)return;const d=b.dataset;
+if(d.v){view=d.v;render()}
+if(d.bk){if(view=='Dashboard')flt={};delete flt.blank;delete flt[d.bk];if(d.bv=='Not set')flt.blank=d.bk;else flt[d.bk]=d.bv;if(d.bk=='waiting')flt.status='Waiting';view='Tickets';render()}if(d.open)form(d.open);if(d.dup)form(null,d.dup);
+if(d.s){sort=[d.s,sort[0]==d.s?-sort[1]:1];render()}
+if(d.k!=null){flt=d.k=='late'?{late:1}:d.k=='active'?{active:1}:['Open','In Progress','Waiting'].includes(d.k)?{status:d.k}:d.k=='closed'?{status:'Closed'}:d.k=='today'?{from:today()}:{};view='Tickets';render()}
+if(d.del&&confirm('Move '+d.del+' to the recycle bin?')){if(await write(d.del,'update',{deleted:true})){$('#dlg').close();render()}}
+if(d.r&&await write(d.r,'update',{deleted:false}))render();
+if(d.a=='new')form();if(d.a=='task')form(null,null,{type:'Internal task',by:list('assignee')[0],cat:'Bills & Payments'});if(d.a=='close')$('#dlg').close();if(d.a=='clear'){flt={};render()}if(d.a=='print')print();
+if(d.a=='theme'){const on=document.body.classList.toggle('dark');localStorage.theme=on?'dark':''}
+if(d.a=='saveset'){const s={};document.querySelectorAll('[data-set]').forEach(a=>s[a.dataset.set]=a.value.split('\n').map(x=>x.trim()).filter(Boolean));if(await write('_settings',S.saved?'update':'set',{...s,saved:1})){S={...s,saved:1};alert('Settings saved')}}
+if(d.a=='csv'){const k=['id','created',...F.map(f=>f[0]),'closed'],q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+dl.save({filename:'itdesk-it-tickets-'+today()+'.csv',data:'\ufeff'+[k.map(x=>LBL[x]||{id:'Ticket No',created:'Created',closed:'Closed'}[x]),...filtered().map(t=>k.map(x=>x=='created'||x=='closed'?when(t[x]):t[x]))].map(r=>r.map(q).join(',')).join('\r\n')})}});
+document.addEventListener('change',ev=>{if(ev.target.name=='by'){const n=ev.target.value.trim().toLowerCase(),mine=T.filter(t=>String(t.by).trim().toLowerCase()==n).sort((a,b)=>b.id.localeCompare(a.id));
+for(const k of ['company','dept']){const hit=mine.find(t=>t[k]&&(t.dept||!mine.some(x=>x.dept)))||P.find(x=>x.name.toLowerCase()==n&&x[k]),el=ev.target.form.elements[k];if(hit&&el){if(![...el.options].some(o=>o.value==hit[k]))el.add(new Option(hit[k]));el.value=hit[k]}}}
+const k=ev.target.dataset.f;if(k){flt[k]=ev.target.value;delete flt.late;delete flt.active;render()}});
+
+let A=[],P=[],R=[],ifl={};
+const AST=['Available','Assigned','Under Repair','Damaged, repairable','Dead / Unserviceable','Left, not returned','Retired / Lost','Paid Off'];
+const AF=[['tag','Tag'],['acat','Category'],['asub','Sub-category'],['company','Company'],['name','Description'],['brand','Brand'],['serial','Serial number'],['holder','Assigned to'],['status','Status'],['price','Paid-off price (PKR)','number'],['dept','Department'],['country','Country'],['acity','City'],['asite','Site / office'],['room','Room / team'],['bought','Purchase date','date'],['intune','Intune onboarded'],['links','Linked display tags'],['specs','Specs','area'],['note','Notes','area']];
+const alist=k=>k=='status'?AST:k=='intune'?['Yes','No']:k=='dept'||k=='company'?list(k):DEF[k]?list(k):null;
+const afil=()=>VA().filter(a=>(!ifl.ids||ifl.ids.includes(a.id))&&(!ifl.noco||!ac(a))&&(view!='Available'||a.status=='Available')&&['status','acat','asub','acity','asite','dept','holder'].every(k=>!ifl[k]||a[k]==ifl[k])&&(!ifl.noserial||!a.serial)&&JSON.stringify(a).toLowerCase().includes((ifl.q||'').toLowerCase())).sort((a,b)=>a.tag.localeCompare(b.tag));
+function inv(){
+if(view=='People')return people();
+const rows=afil(),open=R.filter(x=>!x.done);
+let h='';
+if(view=='Inventory')h=(open.length?`<div class="card"><b>Reminders to verify</b>${open.map(x=>`<p>${e(x.text)} <button data-done="${x.id}">Done</button></p>`).join('')}</div>`:'')+`<div class="grid">${['',...AST].map(x=>`<div class="card" data-is="${x}" style="cursor:pointer"><small>${e(Lb(x||'All assets'))}</small><div class="num">${VA().filter(a=>!x||a.status==x).length}</div></div>`).join('')}<div class="card" data-is="noserial" style="cursor:pointer"><small>Missing serial</small><div class="num">${VA().filter(a=>!a.serial).length}</div></div></div>`;
+h+=`<div class="row"><input data-i="q" placeholder="Search assets" value="${e(ifl.q)}">${[['status','All statuses'],['acat','All categories'],['asub','All sub-categories'],['acity','All cities'],['asite','All sites'],['dept','All departments']].map(([k,n])=>`<select data-i="${k}">${opts(alist(k),ifl[k],n)}</select>`).join('')}<button data-ia="clear">Clear</button><button data-ia="new">+ New asset</button><button data-ia="csv">Export CSV</button></div><p><small>${rows.length} items${ifl.holder?' held by '+e(ifl.holder):''}</small></p>`;
+h+=`<div class="row">Tick assets, then set: <select id="ac">${opts(list('company'),'','Company…')}</select><select id="as">${opts(AST,'','Status…')}</select><select id="al">${opts(list('asite'),'','Site…')}</select><select id="ad">${opts(list('dept'),'','Department…')}</select><select id="ai">${opts(['Yes','No'],'','Intune…')}</select><select id="ag">${opts(list('acat'),'','Category…')}</select><button data-imp="A">Import CSV</button><button class="pri" data-abulk>Apply to ticked</button></div>`;
+return h+`<div class="card"><table><tr><th><input type="checkbox" data-aall></th>${['Tag','Type','Description','Serial','Assigned to','Location','Status',''].map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(a=>`<tr><td><input type="checkbox" data-asel="${e(a.id)}" ${selA.has(a.id)?'checked':''}></td><td><b>${e(a.tag)}</b></td><td>${e(a.asub)}</td><td>${e(a.brand)} ${e(a.name)}</td><td>${e(a.serial)}</td><td>${e(a.holder)}<br><small>${e(a.dept)}</small></td><td>${e(a.asite||a.acity)}<br><small>${e(a.room)}</small></td><td><span class="tag">${e(Lb(a.status))}</span>${a.status=='Paid Off'&&a.price?'<br><small>PKR '+Number(a.price).toLocaleString()+'</small>':''}</td><td><button data-as="${e(a.id)}">Open</button></td></tr>`).join('')}</table></div>`}
+function aform(id){const a=A.find(x=>x.id==id)||{status:'Available'},tk=T.filter(t=>!t.deleted&&a.tag&&t.asset==a.tag);
+$('#dlg').innerHTML=`<h2>${e(a.tag||'New asset')}</h2><form id="af" data-id="${e(id||'')}" class="grid">${AF.map(([k,n,y])=>`<label class="${y=='area'?'wide':''}">${n}${y=='area'?`<textarea name="${k}">${e(a[k])}</textarea>`:alist(k)?`<select name="${k}">${opts(alist(k),a[k],k=='status'?null:'—')}</select>`:`<input name="${k}" type="${y||'text'}" value="${e(a[k])}" ${k=='tag'?'required'+(id?' readonly':''):k=='holder'?'list="who"':''}>`}</label>`).join('')}<datalist id="who">${P.map(p=>`<option value="${e(p.name)}">`).join('')}</datalist><div class="wide row"><button class="pri">Save</button><button type="button" data-a="close">Cancel</button></div></form>${(a.history||[]).map(x=>`<div><small>${when(x.at)} — ${e(x.text)}</small></div>`).join('')}${tk.length?'<b>Tickets for this device</b>'+tk.map(t=>`<div>${t.id} · ${e(t.req)} · ${e(Lb(t.status))}</div>`).join(''):''}`;
+$('#dlg').showModal()}
+document.addEventListener('submit',async ev=>{const f=ev.target;if(f.id!='af')return;ev.preventDefault();const d=Object.fromEntries(new FormData(f)),old=A.find(x=>x.id==f.dataset.id),now=new Date().toISOString();
+d.tag=d.tag.trim();d.holder=d.holder.trim();const id=old?old.id:'A:'+d.tag;
+if(!old&&(!d.tag||d.tag.includes('/')||A.some(x=>x.tag.toLowerCase()==d.tag.toLowerCase())))return alert('That tag is empty, invalid or already used.');
+const moved=old&&old.holder!=d.holder;
+if(moved&&d.holder&&d.status=='Available')d.status='Assigned';if(moved&&!d.holder&&d.status=='Assigned')d.status='Available';
+const log=(o,n)=>AF.filter(([k])=>k in n&&(n[k]||'')!=(o[k]||'')).map(([k,l])=>k=='holder'||k=='status'?`${l}: ${o[k]||'none'} → ${n[k]||'none'}`:l+' changed').join(', ');
+const text=old?log(old,d):'Asset added';if(text)d.history=[{at:now,text},...(old?.history||[])];
+if(!await write(id,old?'update':'set',d))return;
+if(moved&&d.links){const L=d.links.split(',').map(x=>x.trim()),ds=A.filter(x=>L.includes(x.tag));if(ds.length&&confirm('Also move linked display(s) '+ds.map(x=>x.tag).join(', ')+'?'))for(const x of ds){const n={holder:d.holder,status:d.status};await write(x.id,'update',{...n,history:[{at:now,text:log(x,n)},...(x.history||[])]})}}
+$('#dlg').close();render()});
+document.addEventListener('click',async ev=>{if(ev.target.closest('dialog')&&ev.target.closest('[data-v]'))return;const b=ev.target.closest('[data-v],[data-is],[data-ia],[data-as],[data-who],[data-done]');if(!b)return;const d=b.dataset;
+if(d.v){ifl={};render()}if(d.is!=null){ifl=d.is=='noserial'?{noserial:1}:{status:d.is};render()}
+if(d.who){ifl={holder:d.who};view='Inventory';render()}if(d.as)aform(d.as);if(d.done&&await write(d.done,'update',{done:true}))render();
+if(d.ia=='new')aform();if(d.ia=='clear'){ifl={};render()}
+if(d.ia=='csv'){const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};dl.save({filename:'itdesk-inventory-'+today()+'.csv',data:'\ufeff'+[AF.map(f=>f[1]),...afil().map(a=>AF.map(([k])=>a[k]))].map(r=>r.map(q).join(',')).join('\r\n')})}});
+document.addEventListener('change',ev=>{const k=ev.target.dataset.i;if(k){ifl[k]=ev.target.value;render()}});
+
+let co='',more=false,pf={},sel=new Set();try{co=localStorage.co||''}catch(x){}
+const rec=n=>P.find(p=>p.name==n&&!p.deleted)||{};
+const ac=a=>a.company||rec(a.holder).company||'';
+const VA=()=>A.filter(a=>!co||ac(a)==co);
+const names=()=>[...new Set([...P.filter(p=>!p.deleted).map(p=>p.name),...A.map(a=>a.holder),...T.filter(t=>!t.deleted).map(t=>t.by)].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+const checks=()=>{const n=names(),t=T.filter(x=>!x.deleted&&(!co||x.company==co)),a=VA(),open=x=>!done(x),
+P_=(l,f)=>['People',l,n.filter(x=>(!co||rec(x).company==co)&&f(x,rec(x)))],Tk=(l,f)=>['Tickets',l,t.filter(f).map(x=>x.id)],As=(l,f)=>['Inventory',l,a.filter(f).map(x=>x.id)];
+const count=(L,f)=>L.reduce((m,x)=>{const k=f(x);if(k)m[k]=(m[k]||0)+1;return m},{}),ser=count(A,x=>(x.serial||'').trim().toLowerCase()),norm=x=>x.toLowerCase().replace(/[^a-z]/g,'').replace(/(.)\1+/g,'$1'),nm=count(n,norm);
+return [Tk('Overdue tickets',late),Tk('Tickets with no category',x=>!x.cat),Tk('Tickets with no priority',x=>!x.pri),Tk('Tickets with no department',x=>x.type!='Internal task'&&!x.dept),Tk('Waiting tickets with no "Waiting on"',x=>x.status=='Waiting'&&!x.waiting),Tk('Open internal tasks with no due date',x=>x.type=='Internal task'&&open(x)&&!x.due),
+As('Items held by people who left',x=>x.holder&&x.status!='Paid Off'&&(rec(x.holder).left=='Yes'||x.status=='Left, not returned')),As('Assigned assets with no holder or room',x=>x.status=='Assigned'&&!x.holder&&!x.room),As('Available assets that still have a holder',x=>x.status=='Available'&&x.holder),As('Assets sharing a serial number',x=>ser[(x.serial||'').trim().toLowerCase()]>1),As('CPUs with no linked display',x=>x.asub=='CPU'&&!x.links),As('Linked display tags that do not exist',x=>(x.links||'').split(',').map(v=>v.trim()).filter(Boolean).some(v=>!A.some(y=>y.tag==v))),As('Laptops and CPUs with no Intune status',x=>['Laptop','CPU'].includes(x.asub)&&!x.intune),As('Paid-off items with no price',x=>x.status=='Paid Off'&&!x.price),As('Assets without a serial number',x=>!x.serial),As('Assets without a company',x=>!ac(x)),
+P_('Possible duplicate people',x=>nm[norm(x)]>1),P_('People without a company',(x,p)=>!p.company),P_('People without a department',(x,p)=>!p.dept)].filter(c=>c[2].length)};
+const shown=()=>checks().filter(c=>!(S.hidefix||[]).includes(c[1]));
+const fixbox=()=>{const L=shown(),h=(S.hidefix||[]).length;
+return `<div class="card"><b>To fix</b><table>${L.map(([v,l,ids])=>`<tr><td style="width:70px"><button data-go="${e(l)}">${ids.length}</button></td><td>${e(l)}</td><td style="text-align:right"><button data-mute="${e(l)}">Hide</button></td></tr>`).join('')||'<tr><td>Nothing to fix.</td></tr>'}</table>${h?`<p><button data-unmute>Show ${h} hidden</button></p>`:''}</div><div class="grid">${['',...AST.slice(0,2)].map(x=>`<div class="card"><small>${x?e(Lb(x))+' assets':'All assets'}</small><div class="num">${VA().filter(a=>!x||a.status==x).length}</div></div>`).join('')}<div class="card"><small>People</small><div class="num">${names().filter(x=>!co||rec(x).company==co).length}</div></div></div>`};
+const plist=()=>names().filter(x=>{const p=rec(x);return(!pf.ids||pf.ids.includes(x))&&(!co||p.company==co)&&(!pf.pco||!p.company)&&(!pf.pdept||!p.dept)&&(x+' '+(p.email||'')+' '+(p.dept||'')).toLowerCase().includes((pf.q||'').toLowerCase())});
+const people=()=>{const n=plist();return `<div class="row"><input data-pq placeholder="Search name, email, department" value="${e(pf.q)}"><button data-pclear>Show all</button><button data-pp="">+ New person</button><button data-pexp>Export CSV</button><button data-imp="P">Import CSV</button></div><div class="row">Tick names, then set: <select id="bco">${opts(list('company'),'','Company…')}</select><select id="bde">${opts(list('dept'),'','Department…')}</select><button class="pri" data-bulk>Apply to ticked</button></div><div class="card"><table><tr><th><input type="checkbox" data-all></th><th>Name</th><th>Company</th><th>Department</th><th>Email</th><th>Items</th></tr>${n.map(x=>{const p=rec(x);return `<tr><td><input type="checkbox" data-sel="${e(x)}" ${sel.has(x)?'checked':''}></td><td><button data-pp="${e(x)}">${e(x)}</button>${p.left=='Yes'?' <span class="tag late">Left</span>':''}</td><td>${e(p.company)}</td><td>${e(p.dept)}</td><td>${e(p.email)}</td><td>${A.filter(a=>a.holder==x).length}</td></tr>`}).join('')}</table></div>`};
+function person(n){const p=rec(n),items=A.filter(a=>n&&a.holder==n),tk=T.filter(t=>!t.deleted&&n&&t.by==n),free=A.filter(a=>a.status=='Available'&&!a.holder);
+const inp=(k,l,v)=>`<label>${l}<input name="${k}" value="${e(v)}" ${k=='name'?'required':''}></label>`,pick=(k,l,a)=>`<label>${l}<select name="${k}">${opts(a,p[k],'—')}</select></label>`;
+$('#dlg').innerHTML=`<h2>${e(n||'New person')}</h2><form id="pf" data-old="${e(n)}" class="grid">${inp('name','Name',n)}${inp('email','Email',p.email)}${inp('title','Job title',p.title)}${pick('company','Company',list('company'))}${pick('dept','Department',list('dept'))}${pick('site','Site / office',list('asite'))}${pick('left','Left the company',['No','Yes'])}<label class="wide">Notes<textarea name="note">${e(p.note)}</textarea></label><div class="wide row"><button class="pri">Save details</button><button type="button" data-a="close">Close</button></div></form>${n?`<h3>Items held (${items.length})</h3><div class="row"><button data-hf="Handover" data-n="${e(n)}">Print handover form</button><button data-hf="Return" data-n="${e(n)}">Print return form</button></div>${items.map(a=>`<p><b>${e(a.tag)}</b> ${e(a.asub)} · ${e(a.brand)} ${e(a.name)} <button data-ret="${e(a.id)}">Take back</button>${a.status=='Paid Off'?' <span class="tag">Paid off</span>':` <button data-pay="${e(a.id)}">Pay off</button>`}</p>`).join('')}<div class="row"><select id="give">${'<option value="">Choose an available item…</option>'+free.map(a=>`<option value="${e(a.id)}">${e(a.tag+' · '+a.asub+' · '+a.brand+' '+a.name+' · '+(a.asite||''))}</option>`).join('')}</select><button data-give="${e(n)}">Give to ${e(n)}</button></div><h3>Tickets (${tk.length})</h3>${tk.map(t=>`<p>${t.id} · ${e(t.req)} · ${e(Lb(t.status))}</p>`).join('')}`:''}`;
+if(!$('#dlg').open)$('#dlg').showModal()}
+const savep=async(n,d)=>{const has=P.some(p=>p.id=='P:'+n);return write('P:'+n,has?'update':'set',{...d,name:n,deleted:false})};
+const assign=async(id,h,st)=>{const a=A.find(x=>x.id==id);return write(id,'update',{holder:h,status:st,history:[{at:new Date().toISOString(),text:`Assigned to: ${a.holder||'none'} → ${h||'none'}`},...(a.history||[])]})};
+document.addEventListener('submit',async ev=>{const f=ev.target;if(f.id!='pf')return;ev.preventDefault();const d=Object.fromEntries(new FormData(f)),old=f.dataset.old,n=d.name.trim().replace(/\s+/g,' ');
+if(!n||n.includes('/'))return alert('Please enter a name without "/".');
+if(n!=old){const clash=names().find(x=>x.toLowerCase()==n.toLowerCase()&&x!=old);if(clash&&!old)return alert(clash+' already exists.');
+if(old){if(clash&&clash!=n)return alert('To merge, type the name exactly as: '+clash);
+if(!confirm(clash?`Merge "${old}" into "${n}"? All items and tickets move to ${n}, whose own details are kept where filled.`:`Rename "${old}" to "${n}" on all items and tickets?`))return;
+if(clash)for(const [k,v] of Object.entries(rec(n)))if(v&&k in d&&k!='name')d[k]=v;
+if(!await savep(n,d))return;
+for(const a of A.filter(a=>a.holder==old))if(!await assign(a.id,n,a.status))return;
+for(const t of T.filter(t=>t.by==old))if(!await write(t.id,'update',{by:n}))return;
+if(P.some(p=>p.id=='P:'+old))await write('P:'+old,'update',{deleted:true})}}
+if(await savep(n,d)){render();person(n)}});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-pp],[data-give],[data-ret],[data-bulk],[data-fix],[data-more],[data-pclear],[data-v]');if(!b)return;const d=b.dataset;
+if(d.more!=null){more=!more;render()}if(d.v){pf={};sel.clear();render()}if(d.pclear!=null){pf={};render()}
+if(d.pp!=null)person(d.pp);
+if(d.give!=null){const id=$('#give').value;if(id&&await assign(id,d.give,'Assigned')){render();person(d.give)}}
+if(d.ret){const a=A.find(x=>x.id==d.ret),n=a.holder;if(confirm(`Take ${a.tag} back from ${n}? It becomes Available.`)&&await assign(a.id,'','Available')){render();person(n)}}
+if(d.bulk!=null){const set={};if($('#bco').value)set.company=$('#bco').value;if($('#bde').value)set.dept=$('#bde').value;const n=[...sel];
+if(!n.length||!Object.keys(set).length)return alert('Tick at least one name and pick a company or department.');
+if(!confirm(`Set ${Object.values(set).join(', ')} for ${n.length} people?`))return;begin();for(const x of n)if(!await savep(x,set))break;commit();sel.clear();render()}
+if(d.fix){co='';if(d.fix[0]=='p'){view='People';pf={[d.fix]:1}}else{view='Inventory';ifl=d.fix=='aco'?{noco:1}:{noserial:1}}render()}});
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
+if(d.co!=null){co=t.value;sel.clear();try{localStorage.co=co}catch(x){}render()}
+if(d.pq!=null){pf.q=t.value;render()}
+if(d.sel!=null)t.checked?sel.add(d.sel):sel.delete(d.sel);
+if(d.all!=null){plist().forEach(x=>t.checked?sel.add(x):sel.delete(x));render()}});
+
+let tab='General';
+const LISTS={General:[['company','Companies'],['dept','Departments'],['acc','Form accessories']],Tickets:[['cat','Categories'],['pri','Priorities'],['assignee','Assignees'],['source','Received via'],['waiting','Waiting on'],['xstatus','Extra statuses']],Assets:[['acat','Categories'],['asub','Sub-categories'],['asite','Sites / offices'],['acity','Cities'],['xastatus','Extra statuses']]};
+const USE={company:['T.company','A.company','P.company'],dept:['T.dept','A.dept','P.dept'],cat:['T.cat'],pri:['T.pri'],assignee:['T.assignee'],source:['T.source'],waiting:['T.waiting'],xstatus:['T.status'],acat:['A.acat'],asub:['A.asub'],asite:['A.asite','P.site'],acity:['A.acity'],xastatus:['A.status']};
+const vals=k=>k[0]=='x'?(S[k]||[]):list(k);
+const used=(k,v)=>USE[k].flatMap(u=>{const[c,f]=u.split('.');return{T,A,P}[c].filter(x=>x[f]==v).map(x=>[x.id,f])});
+const put=async d=>{if(await write('_settings',S.saved?'update':'set',{...d,saved:1})){Object.assign(S,d,{saved:1});render();return true}};
+const BST=ST.length,BAST=AST.length;
+function skin(){ST.splice(BST,99,...(S.xstatus||[]));AST.splice(BAST,99,...(S.xastatus||[]));
+$('header b').textContent=S.title||'IT DESK';const c=S.accent,st=document.body.style;const n=shown().length,fb=document.createElement('button');fb.textContent='To fix ('+n+')';fb.dataset.gohome='';if(n)fb.className='late';$('#nav').append(fb);if(lastUndo().length){const u=document.createElement('button');u.textContent='Undo bulk change';u.dataset.undo='';$('#nav').append(u)}
+if(c){const n=parseInt(c.slice(1),16),light=(n>>16)*.3+(n>>8&255)*.59+(n&255)*.11>150;st.setProperty('--acc',c);st.setProperty('--on',light?'#111':'#fff')}else{st.removeProperty('--acc');st.removeProperty('--on')}}
+function settings(){let h=`<div class="row">${['General','Tickets','Assets'].map(x=>`<button data-tab="${x}" class="${x==tab?'on':''}">${x}</button>`).join('')}</div>`;
+if(tab=='General'){const D=S.def||{};h+=`<div class="card grid"><label>App name<input data-g="title" value="${e(S.title||'IT DESK')}"></label><label>Accent colour<input type="color" data-g="accent" value="${S.accent||'#111111'}"></label>${[['company','New ticket: company'],['pri','New ticket: priority'],['assignee','New ticket: assignee'],['cat','New ticket: category']].map(([k,n])=>`<label>${n}<select data-def="${k}">${opts(list(k),D[k],'Automatic')}</select></label>`).join('')}<label>Colour<button data-reset>Back to black and white</button></label><label>Backup<button data-backup>Download all data</button></label></div>`}
+h+=`<div class="grid">${LISTS[tab].map(([k,n])=>`<div class="card"><b>${n}</b><table>${vals(k).map((v,i)=>`<tr><td>${e(v)} <small>${used(k,v).length}</small></td><td style="white-space:nowrap;text-align:right">${['↑','✎','✕'].map(o=>`<button data-op="${o}" data-l="${k}" data-i="" data-n="${i}" title="${{'↑':'Move up','✎':'Rename','✕':'Remove'}[o]}">${o}</button>`).join('')}</td></tr>`).join('')}</table><div class="row"><input id="add-${k}" placeholder="Add new"><button data-add="${k}">Add</button></div></div>`).join('')}</div>`.replace(/ data-i=""/g,'');
+if(tab!='General'){const key=tab=='Tickets'?'':'a',fields=(tab=='Tickets'?F:AF).filter(([k])=>!['type','by','status','req','tag'].includes(k));
+h+=`<div class="card"><b>${tab=='Tickets'?'Ticket':'Asset'} form fields</b><table><tr><th>Field</th><th>Show</th><th>Required</th></tr>${fields.map(([k,n])=>`<tr><td>${n}</td><td><input type="checkbox" data-show="${key}" value="${k}" ${(S[key+'hide']||[]).includes(k)?'':'checked'}></td><td><input type="checkbox" data-req="${key}" value="${k}" ${(S[key+'req']||[]).includes(k)?'checked':''}></td></tr>`).join('')}</table></div>`}
+return h}
+const tidy=(sel,key)=>{for(const el of document.querySelectorAll(sel+' [name]')){if((S[key+'hide']||[]).includes(el.name))el.closest('label').remove();else if((S[key+'req']||[]).includes(el.name))el.required=true}};
+const form0=form,aform0=aform;
+form=(id,copy,pre)=>{const D=Object.fromEntries(Object.entries(S.def||{}).filter(x=>x[1]));form0(id,copy,id||copy?pre:{...D,...pre});tidy('#f','')};
+aform=id=>{aform0(id);tidy('#af','a')};
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-tab],[data-add],[data-op],[data-reset],[data-backup]');if(!b)return;const d=b.dataset;
+if(d.tab){tab=d.tab;render()}if(d.reset!=null)put({accent:''});
+if(d.backup!=null)dl.save({filename:'ticketdesk-backup-'+today()+'.json',data:JSON.stringify({tickets:T,assets:A,people:P,settings:S},null,1)});
+if(d.add){const v=$('#add-'+d.add).value.trim(),L=vals(d.add);if(v&&!L.some(x=>x.toLowerCase()==v.toLowerCase()))put({[d.add]:[...L,v]})}
+if(d.op){const k=d.l,L=[...vals(k)],i=+d.n,v=L[i],U=used(k,v);
+if(d.op=='↑'&&i){[L[i-1],L[i]]=[L[i],L[i-1]];put({[k]:L})}
+if(d.op=='✕'&&confirm(`Remove "${v}" from the choices?`+(U.length?` ${U.length} records already using it keep it.`:''))){L.splice(i,1);put({[k]:L})}
+if(d.op=='✎'){const n=(prompt('New name',v)||'').trim();if(!n||n==v||!confirm(`Rename "${v}" to "${n}" and update ${U.length} records?`))return;
+for(const[id,f]of U)if(!await write(id,'update',{[f]:n}))return;L[i]=n;const D={...S.def};if(D[k]==v)D[k]=n;if(co==v)co=n;await put({[k]:[...new Set(L)],def:D})}}});
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
+if(d.g)put({[d.g]:t.value});if(d.def)put({def:{...S.def,[d.def]:t.value}});
+for(const[a,k,on]of[['show','hide',!t.checked],['req','req',t.checked]])if(d[a]!=null){const key=d[a]+k,set=new Set(S[key]||[]);on?set.add(t.value):set.delete(t.value);put({[key]:[...set]})}});
+
+const selA=new Set();
+function printForm(kind,n,extra='',pick=null,marks={}){const p=rec(n),items=A.filter(a=>a.holder==n&&a.status!='Paid Off'&&(!pick||pick.has(a.id)));if(!items.length)return alert(n+' holds no items.');
+const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups for this app, then try again.');
+w.document.write(`<!doctype html><meta charset="utf-8"><title>${kind} form - ${e(n)}</title><style>body{font:13px "Segoe UI",sans-serif;margin:32px;color:#000}img{height:56px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border:1px solid #999;padding:6px;text-align:left}.sig{display:flex;gap:40px;margin-top:64px}.sig div{flex:1;border-top:1px solid #000;padding-top:6px}</style>
+<h1>${e($('header b').textContent)}</h1><h2>IT Equipment ${kind} Form</h2><p><b>Name:</b> ${e(n)} &nbsp; <b>Company:</b> ${e(p.company)} &nbsp; <b>Department:</b> ${e(p.dept)}<br><b>Job title:</b> ${e(p.title)} &nbsp; <b>Date:</b> ${when(today())}</p>
+<table><tr><th>Tag</th><th>Item</th><th>Serial number</th><th>Specs</th><th>Condition / remarks</th></tr>${items.map(a=>`<tr><td>${e(a.tag)}</td><td>${e(a.asub+' · '+a.brand+' '+a.name)}</td><td>${e(a.serial)}</td><td>${e(a.specs)}</td><td>${e(marks[a.id]||'')}</td></tr>`).join('')}</table>
+${extra}<p>${e(S[kind=='Handover'?'htext':'rtext']||TXT[kind])}</p>
+<div class="sig"><div>Employee signature</div><div>IT signature</div><div>Date</div></div>`);
+w.document.close();setTimeout(()=>w.print(),300)}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-hf],[data-abulk],[data-v],[data-co]');if(!b)return;const d=b.dataset;
+if(d.v){selA.clear();render()}
+if(d.hf)printForm(d.hf,d.n);
+if(d.abulk!=null){const set={};for(const[id,k]of[['ac','company'],['as','status'],['al','asite'],['ad','dept'],['ai','intune'],['ag','acat']])if($('#'+id).value)set[k]=$('#'+id).value;
+const L=A.filter(a=>selA.has(a.id));if(!L.length||!Object.keys(set).length)return alert('Tick at least one asset and pick what to set.');
+if(!confirm(`Set ${Object.values(set).join(', ')} on ${L.length} assets?`))return;
+begin();for(const a of L){const text=Object.entries(set).filter(([k,v])=>a[k]!=v).map(([k,v])=>`${AF.find(f=>f[0]==k)[1]}: ${a[k]||'none'} → ${v}`).join(', ');
+if(text&&!await write(a.id,'update',{...set,history:[{at:new Date().toISOString(),text},...(a.history||[])]}))return}
+commit();selA.clear();render()}});
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;if(d.co!=null)selA.clear();
+if(d.asel!=null)t.checked?selA.add(d.asel):selA.delete(d.asel);
+if(d.aall!=null){afil().forEach(a=>t.checked?selA.add(a.id):selA.delete(a.id));render()}});
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-go],[data-mute],[data-unmute],[data-gohome],[data-v]');if(!b)return;const d=b.dataset;
+if(d.v){delete flt.ids;render()}if(d.gohome!=null){view='Dashboard';render();scrollTo(0,0)}
+if(d.go){const c=shown().find(c=>c[1]==d.go);if(!c)return;view=c[0];if(view=='Tickets')flt={ids:c[2]};else if(view=='People')pf={ids:c[2]};else ifl={ids:c[2]};render();scrollTo(0,0)}
+if(d.mute)put({hidefix:[...(S.hidefix||[]),d.mute]});if(d.unmute!=null)put({hidefix:[]})});
+
+const lastUndo=()=>{try{return JSON.parse(localStorage.undo||'[]')}catch(x){return[]}};
+const begin=()=>J=[],commit=()=>{if(J?.length)try{localStorage.undo=JSON.stringify(J)}catch(x){alert('This change is too large to undo from here.')}J=null};
+const PF=[['name','Name'],['email','Email'],['title','Job title'],['company','Company'],['dept','Department'],['site','Site / office'],['left','Left the company'],['note','Notes']];
+function csvRows(text){text=text.replace(/^\ufeff/,'');const first=text.split('\n')[0],sep=[',',';','\t'].sort((a,b)=>first.split(b).length-first.split(a).length)[0],out=[];let row=[],v='',q=false;
+for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c=='"'){if(text[i+1]=='"'){v+='"';i++}else q=false}else v+=c}else if(c=='"'&&!v)q=true;else if(c==sep){row.push(v);v=''}else if(c=='\n'){row.push(v.replace(/\r$/,''));out.push(row);row=[];v=''}else v+=c}
+if(v||row.length){row.push(v);out.push(row)}return out.filter(r=>r.some(x=>x.trim()))}
+let plan=[];
+function preview(kind,text){const[head,...rows]=csvRows(text),F_=kind=='A'?AF:PF,cols=head.map(h=>F_.find(f=>f[1].toLowerCase()==h.trim().toLowerCase())?.[0]),key=kind=='A'?'tag':'name',ki=cols.indexOf(key);
+if(ki<0)return alert('This file has no "'+(kind=='A'?'Tag':'Name')+'" column.');
+const bad=[],lines=[];plan=[];
+for(const row of rows){const id=(row[ki]||'').trim(),a=A.find(x=>x.tag==id),who=names().find(x=>x==id);if(kind=='A'?!a:!who){bad.push(id+': not found, skipped');continue}
+const old=kind=='A'?a:rec(who),set={};
+cols.forEach((k,i)=>{if(!k||k==key)return;let v=(row[i]||'').trim().replace(/^'(?=[=+\-@])/,'');if(!v||v==String(old[k]??'').trim())return;
+const allowed=k=='status'?AST:k=='company'?list('company'):k=='intune'||k=='left'?['Yes','No']:null;
+if(allowed){const m=allowed.find(x=>x.toLowerCase()==v.toLowerCase()||Lb(x).toLowerCase()==v.toLowerCase());if(!m)return bad.push(`${id}: "${v}" is not a valid choice, skipped`);v=m;if(v==old[k])return}
+if(k=='bought'&&!/^\d{4}-\d\d-\d\d$/.test(v))return bad.push(`${id}: date must look like 2026-12-31, skipped`);
+if(k=='serial'&&/^\d(\.\d+)?E\+\d+$/i.test(v))return bad.push(`${id}: Excel damaged the serial ${v}, skipped`);
+set[k]=v;lines.push(`${id}: ${F_.find(f=>f[0]==k)[1]}: ${old[k]||'empty'} → ${v}`)});
+if(Object.keys(set).length)plan.push({kind,id:kind=='A'?a.id:who,set})}
+$('#dlg').innerHTML=`<h2>Check before saving</h2><p><b>${lines.length}</b> changes on <b>${plan.length}</b> records. Empty cells are ignored.</p>${bad.length?`<p class="late">${bad.length} skipped:</p>${bad.slice(0,100).map(x=>`<div><small>${e(x)}</small></div>`).join('')}`:''}<hr>${lines.slice(0,300).map(x=>`<div>${e(x)}</div>`).join('')}${lines.length>300?'<p>…and more.</p>':''}<p class="row">${plan.length?'<button class="pri" data-apply>Save these changes</button>':''}<button data-a="close">Cancel</button></p>`;
+$('#dlg').showModal()}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-imp],[data-pexp],[data-apply],[data-undo]');if(!b)return;const d=b.dataset;
+if(d.imp){const f=document.createElement('input');f.type='file';f.accept='.csv';f.onchange=async()=>{if(f.files[0])preview(d.imp,await f.files[0].text())};f.click()}
+if(d.pexp!=null){const q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};dl.save({filename:'itdesk-people-'+today()+'.csv',data:'\ufeff'+[PF.map(f=>f[1]),...plist().map(n=>PF.map(([k])=>k=='name'?n:rec(n)[k]))].map(r=>r.map(q).join(',')).join('\r\n')})}
+if(d.apply!=null){b.disabled=true;b.textContent='Saving, please wait…';begin();
+for(const p of plan){if(p.kind=='P'){if(!await savep(p.id,p.set))break}else{const a=A.find(x=>x.id==p.id),text=Object.keys(p.set).map(k=>`${AF.find(f=>f[0]==k)[1]}: ${a[k]||'none'} → ${p.set[k]}`).join(', ');if(!await write(p.id,'update',{...p.set,history:[{at:new Date().toISOString(),text},...(a.history||[])]}))break}}
+commit();plan=[];$('#dlg').close();render()}
+if(d.undo!=null){const L=lastUndo();if(!confirm(`Undo the last bulk change on ${L.length} records? Later edits to the same details will be overwritten.`))return;
+for(const[id,old]of[...L].reverse())if(!await write(id,'update',old))return;localStorage.removeItem('undo');render()}});
+
+const Lb=x=>(S.label||{})[x]||x;
+const TXT={Handover:'I confirm that I have received the items listed above. I will take care of them, use them for work, and return them when asked or when I leave the company.',Return:'The items listed above have been returned to IT. Any missing items or damage are noted in the remarks column.'};
+const COLS={T:['Created','Requester','Request','Category','Priority','Status','Due','Waiting on'],A:['Type','Description','Serial','Assigned to','Location','Status']};
+let booted=false;
+const skin0=skin;skin=()=>{skin0();
+for(const tb of document.querySelectorAll('#main table')){const h=[...tb.querySelectorAll('th')].map(x=>x.textContent.trim()),k=h[0]=='Ticket'?'T':h[1]=='Tag'?'A':'';if(!k)continue;
+h.forEach((n,i)=>{if((S.hidecol||[]).includes(k+':'+n))for(const tr of tb.rows)if(tr.cells[i])tr.cells[i].style.display='none'})}
+if(!booted&&S.saved){booted=true;if(S.theme)document.body.classList.toggle('dark',S.theme=='Dark');if(S.start){view={Home:'Dashboard',Assets:'Inventory'}[S.start]||S.start;render()}}};
+const settings0=settings;settings=()=>{let h=settings0();
+if(tab=='General')h+=`<div class="card grid"><label>Open the app on<select data-g="start">${opts(['Home','People','Assets','Tickets'],S.start,'Home (default)')}</select></label><label>Default theme<select data-g="theme">${opts(['Light','Dark'],S.theme,'Last used')}</select></label><label class="wide">Handover form wording<textarea data-g="htext" rows="3">${e(S.htext||TXT.Handover)}</textarea></label><label class="wide">Return form wording<textarea data-g="rtext" rows="3">${e(S.rtext||TXT.Return)}</textarea></label></div>`;
+else{const k=tab=='Tickets'?'T':'A',st=k=='T'?ST:AST;
+h+=`<div class="grid"><div class="card"><b>Status names</b>${st.slice(0,k=='T'?BST:BAST).map(x=>`<label style="margin-top:8px">${x}<input data-label="${x}" value="${e(Lb(x))}"></label>`).join('')}</div><div class="card"><b>Table columns</b>${COLS[k].map(c=>`<p><input type="checkbox" data-col="${k}:${c}" ${(S.hidecol||[]).includes(k+':'+c)?'':'checked'}> ${c}</p>`).join('')}</div></div>`}
+return h};
+document.addEventListener('change',ev=>{const t=ev.target,d=t.dataset;
+if(d.label)put({label:{...S.label,[d.label]:t.value.trim()}});
+if(d.col){const set=new Set(S.hidecol||[]);t.checked?set.delete(d.col):set.add(d.col);put({hidecol:[...set]})}});
+
+DEF.acc=['Headphones','Wireless mouse','Wired mouse','Keyboard','Laptop bag','Box','Charger','Power cable','HDMI cable','Docking station','USB adapter'];USE.acc=[];
+const print0=printForm;
+printForm=(kind,n)=>{const mine=A.filter(a=>a.holder==n&&a.status!='Paid Off'),ret=kind=='Return';if(!mine.length)return alert(n+' holds no items.');
+const had=rec(n).given||[],all=[...new Set([...list('acc'),...(ret?had:[])])];
+$('#dlg').innerHTML=`<h2>${kind} form · ${e(n)}</h2><form id="hf" data-k="${kind}" data-n="${e(n)}"><h3>Assets ${ret?'returned':'handed over'}</h3>${ret?'<p><small>Tick what came back. If the employee is keeping and paying for an item, leave it unticked and enter the price.</small></p>':''}<table>${mine.map(a=>`<tr><td><input type="checkbox" name="as" value="${e(a.id)}" ${ret?'':'checked'}></td><td><b>${e(a.tag)}</b> ${e(a.asub)} · ${e(a.brand)} ${e(a.name)}</td>${ret?`<td><input type="number" min="0" data-price="${e(a.id)}" placeholder="Paid off, PKR"></td>`:''}</tr>`).join('')}</table><h3>Accessories</h3><div class="grid">${all.map(x=>`<div><input type="checkbox" name="acc" value="${e(x)}"> ${e(x)}${ret&&had.includes(x)?' <span class="tag">given</span>':''}</div>`).join('')}</div><label style="margin-top:12px">Other items / remarks<textarea name="more" rows="2"></textarea></label><p class="row"><button class="pri">Print</button>${ret?'<button type="button" data-saveret>Save return to inventory</button>':''}<button type="button" data-pp="${e(n)}">Back</button></p></form>`;
+if(!$('#dlg').open)$('#dlg').showModal()};
+const answers=f=>{const got=new Set([...f.querySelectorAll('[name=as]:checked')].map(x=>x.value)),price={};f.querySelectorAll('[data-price]').forEach(x=>{if(x.value!==''&&!got.has(x.dataset.price))price[x.dataset.price]=x.value});return{got,price}};
+document.addEventListener('submit',async ev=>{const f=ev.target;if(f.id!='hf')return;ev.preventDefault();
+const{k,n}=f.dataset,ret=k=='Return',{got,price}=answers(f),boxes=[...f.querySelectorAll('[name=acc]')],acc=boxes.filter(x=>x.checked).map(x=>x.value),had=rec(n).given||[],more=f.elements.more.value.trim();
+if(!ret&&!got.size)return alert('Tick at least one asset.');
+const marks={};if(ret)for(const x of f.querySelectorAll('[name=as]'))marks[x.value]=got.has(x.value)?'☑ Returned':x.value in price?'Paid off: PKR '+Number(price[x.value]).toLocaleString():'☐ Not returned';
+const show=ret&&had.length?boxes.filter(x=>x.checked||had.includes(x.value)):boxes;
+print0(k,n,`<h3>Accessories</h3><p style="line-height:2">${show.map(x=>`<span style="display:inline-block;width:32%">${x.checked?'☑':'☐'} ${e(x.value)}</span>`).join('')}</p>${more?'<p><b>Other / remarks:</b> '+e(more)+'</p>':''}`,ret?null:got,marks);
+if(!ret)await savep(n,{given:acc})});
+const move=async(a,set,text)=>write(a.id,'update',{...set,history:[{at:new Date().toISOString(),text},...(a.history||[])]});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-saveret],[data-pay]');if(!b)return;
+if(b.dataset.pay){const a=A.find(x=>x.id==b.dataset.pay),v=prompt(`Paid-off price in PKR for ${a.tag}`);if(v===null)return;const num=Number(v.replace(/,/g,''));
+if(!v.trim()||!(num>=0))return alert('Enter the price as a number.');if(!confirm(`Mark ${a.tag} as paid off by ${a.holder} for PKR ${num.toLocaleString()}?`))return;
+begin();const ok=await move(a,{status:'Paid Off',price:String(num)},`Paid off by ${a.holder}: PKR ${num}`);commit();if(ok){render();person(a.holder)}return}
+const f=$('#hf'),n=f.dataset.n,{got,price}=answers(f),mine=[...f.querySelectorAll('[name=as]')].map(x=>A.find(a=>a.id==x.value)),left=rec(n).left=='Yes',miss=mine.filter(a=>!got.has(a.id)&&!(a.id in price));
+if(!confirm(`Update inventory for ${n}?\n\nReturned (becomes Available): ${mine.filter(a=>got.has(a.id)).map(a=>a.tag).join(', ')||'none'}\nPaid off: ${mine.filter(a=>a.id in price).map(a=>a.tag).join(', ')||'none'}\nNot returned${left?' (marked "Left, not returned")':' (stays with them)'}: ${miss.map(a=>a.tag).join(', ')||'none'}`))return;
+begin();for(const a of mine){let ok=true;
+if(got.has(a.id))ok=await move(a,{holder:'',status:'Available'},`Returned by ${n}`);
+else if(a.id in price)ok=await move(a,{status:'Paid Off',price:price[a.id]},`Paid off by ${n}: PKR ${price[a.id]}`);
+else if(left&&a.status!='Left, not returned')ok=await move(a,{status:'Left, not returned'},`Not returned by ${n}`);
+if(!ok)break}commit();render();person(n)});
+
+const aform1=aform;aform=id=>{aform1(id);const f=$('#af'),st=f.elements.status,p=f.elements.price;if(!p)return;
+const need=p.required,show=()=>{const on=st.value=='Paid Off';p.closest('label').style.display=on?'':'none';p.required=on&&need};p.min=0;p.step='any';st.addEventListener('change',show);show()};
+(async()=>{try{if(localStorage.theme)document.body.classList.add('dark')}catch(x){}
+db=await claude.use('db');dl=await claude.use('downloads');
+db.collection('tickets').onSnapshot(s=>{const all=s.docs.map(d=>({...d.data(),id:d.id}));S=all.find(x=>x.id=='_settings')||{};T=all.filter(x=>x.id.startsWith('IT-'));A=all.filter(x=>x.id.startsWith('A:'));P=all.filter(x=>x.id.startsWith('P:'));R=all.filter(x=>x.id.startsWith('R:'));render()},()=>$('#main').textContent='Could not load tickets.')})();
+</script>

@@ -1,0 +1,7 @@
+tickets.db
+backups/
+*.db
+*.csv
+*.xlsx
+*.json
+__pycache__/
